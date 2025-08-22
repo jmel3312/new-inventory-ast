@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>AST Inventory Tracker</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="AST Inventory">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      margin: 0;
+      background: linear-gradient(to right, #d9e9ff, #ffffff);
+      color: #002b5c;
+    }
+    header {
+      background: #004080;
+      color: white;
+      text-align: center;
+      padding: 20px;
+    }
+    .container {
+      max-width: 1000px;
+      margin: 20px auto;
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    input, select, button {
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 15px;
+      margin: 5px 0;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    button {
+      background: #004080;
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #0066cc;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 15px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 10px;
+      text-align: center;
+      font-size: 14px;
+    }
+    th { background: #004080; color: white; }
+    .used { background: #ffebee; color: #a30000; }
+    .instock { background: #e6f9ff; color: #004080; }
+    #reader { width: 100%; margin-top: 20px; border: 2px solid #004080; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AST Inventory Tracker</h1>
+  </header>
+
+  <div class="container">
+    <input type="text" id="cNumber" placeholder="Enter C number or scan QR">
+    <select id="status">
+      <option value="In Stock">In Stock</option>
+      <option value="Used">Used</option>
+    </select>
+    <button onclick="addItem()">Add Item</button>
+    <button onclick="toggleScanner()">📷 Scan QR</button>
+    <button onclick="exportCSV()">⬇️ Export CSV</button>
+    <button onclick="clearAll()">🗑️ Clear All</button>
+
+    <input type="text" id="searchInput" placeholder="Search by C number" onkeyup="renderTable()">
+    <select id="filterStatus" onchange="renderTable()">
+      <option value="All">All</option>
+      <option value="In Stock">In Stock</option>
+      <option value="Used">Used</option>
+    </select>
+
+    <div id="reader" style="display:none;"></div>
+
+    <table id="inventoryTable">
+      <thead>
+        <tr>
+          <th>C Number</th>
+          <th>Status</th>
+          <th>Date</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div id="summary"></div>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <script>
+    let inventory = JSON.parse(localStorage.getItem("inventory")) || [];
+    let html5QrCode = null;
+
+    function renderTable() {
+      const tbody = document.querySelector("#inventoryTable tbody");
+      tbody.innerHTML = "";
+      let inStock = 0, used = 0;
+
+      const searchTerm = document.getElementById("searchInput").value.toLowerCase();
+      const filterStatus = document.getElementById("filterStatus").value;
+
+      const filteredInventory = inventory.filter(item => {
+        const matchesSearch = item.cNumber.toLowerCase().includes(searchTerm);
+        const matchesStatus = filterStatus === "All" || item.status === filterStatus;
+        return matchesSearch && matchesStatus;
+      });
+
+      filteredInventory.forEach((item, index) => {
+        const row = document.createElement("tr");
+        row.className = item.status === "Used" ? "used" : "instock";
+        if(item.status === "Used") used++; else inStock++;
+
+        row.innerHTML = `
+          <td>${item.cNumber}</td>
+          <td>${item.status}</td>
+          <td>${item.date}</td>
+          <td>
+            <button onclick="toggleStatus(${inventory.indexOf(item)})">Toggle</button>
+            <button onclick="deleteItem(${inventory.indexOf(item)})">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(row);
+      });
+
+      localStorage.setItem("inventory", JSON.stringify(inventory));
+      document.getElementById("summary").innerHTML = `In Stock: ${inStock} | Used: ${used} | Total: ${filteredInventory.length}`;
+    }
+
+    function addItem(cNumberFromQR = null) {
+      const cNumber = cNumberFromQR || document.getElementById("cNumber").value.trim();
+      const status = document.getElementById("status").value;
+      if (!cNumber) return alert("Please enter a C Number or scan QR");
+      const date = new Date().toLocaleString();
+      inventory.push({ cNumber, status, date });
+      document.getElementById("cNumber").value = "";
+      renderTable();
+    }
+
+    function toggleStatus(index) {
+      inventory[index].status = inventory[index].status === "Used" ? "In Stock" : "Used";
+      renderTable();
+    }
+
+    function deleteItem(index) {
+      if (confirm("Delete this item?")) {
+        inventory.splice(index, 1);
+        renderTable();
+      }
+    }
+
+    function clearAll() {
+      if (confirm("Clear all inventory data?")) {
+        inventory = [];
+        renderTable();
+      }
+    }
+
+    function exportCSV() {
+      let csv = "C Number,Status,Date\n";
+      inventory.forEach(item => {
+        csv += `${item.cNumber},${item.status},${item.date}\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.setAttribute('hidden', '');
+      a.setAttribute('href', url);
+      a.setAttribute('download', 'inventory.csv');
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    function toggleScanner() {
+      const reader = document.getElementById("reader");
+      if (reader.style.display === "none") {
+        reader.style.display = "block";
+        startScanner();
+      } else {
+        stopScanner();
+        reader.style.display = "none";
+      }
+    }
+
+    function startScanner() {
+      html5QrCode = new Html5Qrcode("reader");
+      html5QrCode.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: 250 },
+        qrCodeMessage => {
+          addItem(qrCodeMessage);
+          stopScanner();
+          document.getElementById("reader").style.display = "none";
+        },
+        errorMessage => {}
+      ).catch(err => {
+        console.error("Unable to start scanner:", err);
+      });
+    }
+
+    function stopScanner() {
+      if (html5QrCode) {
+        html5QrCode.stop().then(() => {
+          html5QrCode.clear();
+          html5QrCode = null;
+        });
+      }
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js');
+      });
+    }
+
+    renderTable();
+  </script>
+</body>
+</html>
